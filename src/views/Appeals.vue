@@ -3,6 +3,7 @@
     <business-list type="appeals" deep-link :action-width="156">
       <template #toolbar="{rows}">
         <a-button type="primary" icon="plus" @click="openForm()">新增基层诉求</a-button>
+        <a-button icon="swap" @click="openInitiatorPicker">切换身份并发起（演示）</a-button>
         <a-button icon="download" @click="exportAppealProgress(rows)">导出进展汇总</a-button>
       </template>
       <template #actions="{row}">
@@ -19,12 +20,22 @@
         </a-popconfirm>
       </template>
     </business-list>
+    <a-modal v-if="initiatorId" visible title="切换身份并发起（演示）" :width="520" ok-text="以该人员发起"
+      @ok="startAsPerson" @cancel="initiatorId = null">
+      <a-form-model layout="vertical"><a-form-model-item label="演示发起人">
+        <a-radio-group v-model="initiatorId" class="initiator-choices" aria-label="演示发起人">
+          <a-radio v-for="person in demoInitiators" :key="person.id" :value="person.id">
+            {{ person.role }} · {{ person.name }} <span class="muted">（{{ person.organization }}）</span>
+          </a-radio>
+        </a-radio-group>
+      </a-form-model-item></a-form-model>
+    </a-modal>
     <record-detail v-if="detail" type="appeals" :record="detail" @close="detail = null" />
     <a-modal :visible="editing" :title="original ? '编辑基层诉求' : '新增基层诉求'" :width="790" :mask-closable="false"
       :ok-text="original && original.status === '待审批' ? '保存' : '提交'" wrap-class-name="appeal-detail-modal" @ok="submit" @cancel="editing = false">
       <a-form-model layout="vertical">
         <div class="form-grid">
-          <a-form-model-item label="发起人"><div class="readonly-box">{{ author.name }} · {{ author.orgType }}</div></a-form-model-item>
+          <a-form-model-item label="发起人"><div class="readonly-box">{{ author.name }}</div></a-form-model-item>
           <a-form-model-item label="主责总部部门" required><a-select v-model="form.deptId" placeholder="请选择总部部门" show-search option-filter-prop="children">
             <a-select-option v-for="d in $store.db.departments" :key="d.id">{{ d.name }}</a-select-option>
           </a-select></a-form-model-item>
@@ -32,7 +43,7 @@
         <org-target-fields v-if="author.orgType === '总部'" :company="form.company" :type="form.type" :target-id="form.targetId" @change="updateTarget" />
         <div v-else class="form-grid">
           <a-form-model-item label="所属分公司"><div class="readonly-box">{{ org.company }}</div></a-form-model-item>
-          <a-form-model-item label="所属部门／项目"><div class="readonly-box">{{ org.unitName }}</div></a-form-model-item>
+          <a-form-model-item label="所属部门/项目"><div class="readonly-box">{{ org.unitName }}</div></a-form-model-item>
         </div>
         <a-form-model-item label="诉求标题" required><a-input v-model="form.title" :max-length="100" /></a-form-model-item>
         <a-form-model-item label="诉求内容" required><a-textarea v-model="form.desc" :rows="4" /></a-form-model-item>
@@ -96,25 +107,49 @@ import FileUploader from '../components/FileUploader.vue'
 import OrgTargetFields from '../components/OrgTargetFields.vue'
 import PersonSelect from '../components/PersonSelect.vue'
 import { fmtDate, todayStr } from '../utils/date'
+import { DEPARTMENT, PROJECT } from '../utils/serviceData'
 import { exportAppealProgress } from '../utils/exportExcel'
 
-const blank = () => ({ title: '', desc: '', deptId: undefined, company: undefined, type: '项目级', targetId: undefined, attachments: [] })
+const demoRoles = {
+  总部: { id: 'P01', role: '总部' },
+  分公司: { id: 'B11', role: '分公司部门' },
+  项目: { id: 'JP01', role: '分公司项目' }
+}
+const blank = () => ({ title: '', desc: '', deptId: undefined, company: undefined, type: undefined, targetId: undefined, attachments: [] })
 export default {
   name: 'AppealsView', components: { BusinessList, RecordDetail, ApprovalModal, FileUploader, OrgTargetFields, PersonSelect },
-  data: () => ({ editing: false, original: null, form: blank(), detail: null, review: null, handlerId: undefined,
+  data: () => ({ initiatorId: null, editing: false, original: null, form: blank(), detail: null, review: null, handlerId: undefined,
     updating: null, progress: { content: '', attachments: [] }, closing: null, closure: { content: '', date: null, attachments: [] } }),
   computed: {
+    demoInitiators () {
+      return Object.values(demoRoles).map(({ id, role }) => {
+        const person = this.$store.getPerson(id)
+        const { company, unitName } = this.$store.orgOf(person)
+        return { id, role, name: person.name, organization: person.orgType === '总部' ? unitName : company + '／' + unitName }
+      })
+    },
     author () { return this.original ? this.$store.getPerson(this.original.creatorId) : this.$store.currentUser },
-    org () { return this.$store.orgOf(this.author) },
+    org () { return this.original || this.$store.orgOf(this.author) },
     acceptance () { return this.review && this.review.status === '待审批' },
     reviewNodes () { return [{ name: this.acceptance ? '主责部门经理受理' : '主责部门经理审批销项', approver: this.review.manager, result: '待处理' }] }
   },
   methods: {
     exportAppealProgress,
+    openInitiatorPicker () {
+      this.initiatorId = demoRoles[this.$store.currentUser.orgType].id
+    },
+    startAsPerson () {
+      this.$store.selectPerson(this.initiatorId)
+      this.initiatorId = null
+      this.openForm()
+    },
     openForm (row) { this.original = row; this.form = row ? { ...row, targetId: row.unitId, attachments: row.attachments.slice() } : blank(); this.editing = true },
     updateTarget (values) { Object.assign(this.form, values) },
     submit () {
-      const res = this.$store.saveAppeal({ ...this.form, unitId: this.form.targetId }, this.original && this.original.id)
+      const { title, desc, deptId, attachments, company, type, targetId } = this.form
+      const res = this.$store.saveAppeal({ title, desc, deptId, attachments, company,
+        requesterDeptId: type === DEPARTMENT ? targetId : null, requesterProjectId: type === PROJECT ? targetId : null
+      }, this.original && this.original.id)
       if (!res.ok) return this.$message.warning(res.message)
       this.editing = false
       this.$message.success('诉求已保存，等待主责部门经理受理')
@@ -154,3 +189,6 @@ export default {
   }
 }
 </script>
+<style scoped>
+.initiator-choices { display: flex; flex-direction: column; gap: 12px; }
+</style>

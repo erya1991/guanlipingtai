@@ -11,17 +11,26 @@ export function suggestionDecisionLabel (value) {
   return SUGGESTION_DECISIONS.find(option => option.value === value)?.label
 }
 
+export function appealTarget (record) {
+  if ('requesterDeptId' in record || 'requesterProjectId' in record) {
+    return record.requesterDeptId
+      ? { type: DEPARTMENT, unitId: record.requesterDeptId }
+      : { type: PROJECT, unitId: record.requesterProjectId }
+  }
+  // 旧版诉求与原有调用使用类型和对象 ID。
+  return { type: record.type, unitId: record.unitId }
+}
+
 export function submitAppeal (db, form, operator, time, id) {
   const original = id && db.appeals.find(row => row.id === id && !row.deleted)
   if (id && (!original || !['待审批', '已退回'].includes(original.status))) return '当前状态不允许修改诉求'
   const author = original ? db.people.find(p => p.id === original.creatorId) : operator
-  let { company, unitName } = staffOrg(db, author)
-  let type = author.orgType === '项目' ? PROJECT : DEPARTMENT
-  let unitId = author.unitId
+  const origin = original || { ...staffOrg(db, author), type: author.orgType === '项目' ? PROJECT : DEPARTMENT, unitId: author.unitId }
+  let { company, unitName } = origin
+  const { type, unitId } = appealTarget(author.orgType === '总部' ? form : origin)
   if (author.orgType === '总部') {
+    if (form.requesterDeptId && form.requesterProjectId) return '所属部门和项目只能选择一项'
     company = form.company
-    type = form.type
-    unitId = form.unitId
     const unit = targetOf(db, type, unitId)
     if (![PROJECT, DEPARTMENT].includes(type) || !unit || unit.company !== company) return '请选择分公司及所属部门或项目'
     unitName = unit.name
@@ -31,8 +40,12 @@ export function submitAppeal (db, form, operator, time, id) {
   const appeal = original || { id: nextCode(db.appeals, 'XMSQ', time), creatorId: author.id, createdAt: time,
     handlerId: '', history: [], completion: null, closedAt: '' }
   const action = original && original.status === '待审批' ? '修改诉求' : '提交受理'
-  Object.assign(appeal, { company, unitName, type, unitId, deptId: form.deptId, title: form.title.trim(),
+  Object.assign(appeal, { company, unitName, requesterDeptId: type === DEPARTMENT ? unitId : null,
+    requesterProjectId: type === PROJECT ? unitId : null, deptId: form.deptId, title: form.title.trim(),
     desc: form.desc.trim(), attachments: form.attachments, status: '待审批', submittedAt: time })
+  // 旧记录在本次保存后也只保留两项互斥的诉求方组织字段。
+  delete appeal.type
+  delete appeal.unitId
   appeal.history.push({ time, action, operator: operator.name, note: unitName })
   if (!original) db.appeals.unshift(appeal)
 }

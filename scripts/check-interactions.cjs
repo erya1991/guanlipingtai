@@ -348,14 +348,52 @@ async function main () {
     })
     scenario('项目和分公司员工发起自动带出；总部须选真实分公司对象', () => {
       emptyBusinesses()
-      denied(store.saveAppeal({ ...appealForm, company: '西南分公司' }))
+      const { title, desc, deptId, attachments, company } = appealForm
+      const form = { title, desc, deptId, attachments, company, requesterDeptId: null, requesterProjectId: 'J01' }
+      denied(store.saveAppeal({ ...form, company: '西南分公司' }))
+      denied(store.saveAppeal({ ...form, requesterDeptId: 'BD2' }))
+      denied(store.saveAppeal({ ...form, requesterProjectId: null }))
       denied(store.saveAppeal({ ...appealForm, deptId: '' }))
-      for (const [actor, company, unit] of [['P01', '华东分公司', '无锡深南电路'], ['JP01', '华东分公司', '无锡深南电路'], ['B11', '华东分公司', '综合管理部']]) {
-        store.selectPerson(actor); ok(store.saveAppeal(appealForm))
+      for (const [actor, projectId, branchDeptId, unit] of [
+        ['P01', 'J01', null, '无锡深南电路'], ['JP01', 'J01', null, '无锡深南电路'], ['B11', null, 'BD2', '综合管理部']
+      ]) {
+        store.selectPerson(actor)
+        ok(store.saveAppeal(actor === 'P01' ? form : { ...form, company: '西南分公司', requesterProjectId: 'J06' }))
         const row = store.db.appeals[0]
-        assert.deepEqual([row.creatorId, row.company, row.unitName, row.status, row.handlerId], [actor, company, unit, '待审批', ''])
+        assert.deepEqual([row.creatorId, row.company, row.unitName, row.status, row.handlerId], [actor, '华东分公司', unit, '待审批', ''])
+        assert.deepEqual([row.requesterProjectId, row.requesterDeptId, row.deptId], [projectId, branchDeptId, 'D01'])
+        assert.equal(row.history[0].operator, store.getPerson(actor).name)
       }
       assert.ok(/^XMSQ2026\d{4}$/.test(store.db.appeals[0].id))
+      store.selectPerson('P01')
+      ok(store.saveAppeal({ ...form, requesterProjectId: null, requesterDeptId: 'BD1' }))
+      assert.deepEqual([store.db.appeals[0].requesterDeptId, store.db.appeals[0].requesterProjectId], ['BD1', null])
+    })
+    scenario('旧诉求回显，切换演示人员后退回重提仍保留原发起人和组织', () => {
+      emptyBusinesses()
+      store.selectPerson('B11')
+      ok(store.saveAppeal(appealForm))
+      const id = store.db.appeals[0].id
+      ok(store.change(db => {
+        const old = db.appeals[0]
+        Object.assign(old, { type: '部门级', unitId: old.requesterDeptId })
+        delete old.requesterDeptId
+        delete old.requesterProjectId
+      }))
+      const raw = localStorage.getItem(key)
+      store.init()
+      const [old] = listRows('appeals', store)
+      assert.deepEqual([old.type, old.unitId, old.unitName], ['部门级', 'BD2', '综合管理部'])
+      assert.equal(localStorage.getItem(key), raw)
+      store.selectPerson('P01')
+      ok(store.reviewAppeal(id, '待审批', false, '', '请补充说明'))
+      ok(store.saveAppeal({ ...appealForm, desc: '补充说明', deptId: 'D02' }, id))
+      const revised = store.db.appeals[0]
+      assert.deepEqual([revised.creatorId, revised.company, revised.requesterDeptId, revised.requesterProjectId, revised.deptId, revised.status],
+        ['B11', '华东分公司', 'BD2', null, 'D02', '待审批'])
+      assert.deepEqual([revised.history[0].operator, revised.history.at(-1).operator], ['顾溪', '林致远'])
+      const [row] = listRows('appeals', store)
+      assert.deepEqual([row.type, row.unitId, row.unitName], [old.type, old.unitId, old.unitName])
     })
     scenario('受理退回重提、跨组织指派、销项退回再批准、流程留痕及全量演示权限', () => {
       emptyBusinesses()

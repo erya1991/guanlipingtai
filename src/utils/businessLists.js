@@ -3,7 +3,7 @@ import { fmtDate } from './date'
 import { matchesKeyword, inDateRange } from './listQuery'
 import { PROJECT, DEPARTMENT, APPEAL_STATES, personName, workRows, targetOf } from './serviceData'
 import { dailyRows, reportRow } from './reportData'
-import { currentAppealResult, SUGGESTION_DECISIONS, suggestionDecisionLabel } from './workflow'
+import { appealTarget, currentAppealResult, SUGGESTION_DECISIONS, suggestionDecisionLabel } from './workflow'
 
 export const LIST_TITLES = { appeals: '基层诉求', works: '公司重点工作', executions: '项目执行情况', reports: '日报',
   suggestions: '制度改进建议', relations: '帮扶关系', mine: '我的重点工作' }
@@ -99,7 +99,7 @@ export function listRows (type, store, filters = {}) {
       const base = { ...r, deptName: dept.name, manager: dept.manager, creatorName: personName(db, r.creatorId) }
       if (type === 'appeals') {
         const result = currentAppealResult(r)
-        return { ...base, handlerName: personName(db, r.handlerId), result, progressContent: result?.content || '' }
+        return { ...base, ...appealTarget(r), handlerName: personName(db, r.handlerId), result, progressContent: result?.content || '' }
       }
       const decision = r.reply?.decision
       return { ...base, approvalStatus: suggestionApprovalStatus[r.status], decision,
