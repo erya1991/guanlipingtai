@@ -1,0 +1,7 @@
+.project-head-unit{flex:none;display:flex;align-items:center}
+.project-head-unit .ant-tag{margin:0;padding:0 10px;border-radius:12px;font-size:12px;line-height:22px}
+.summary-lane-name{color:#7d8994}
+.summary-lane-name.active{color:#168cf0}
+.summary-lane-name.done{color:#22a761}
+.summary-lane-name.pending{color:#7d8994}
+.summary-lane small{color:#8996a3;font-size:11px}

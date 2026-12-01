@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title>项目流程管控</title>
+  <rect width="64" height="64" rx="14" fill="#168cf0"/>
+  <path d="M18 18h10v10H18zM36 36h10v10H36z" fill="#fff"/>
+  <path d="M36 18h10v10H36z" fill="#dff1ff"/>
+  <path d="M28 23h8M41 28v8M28 23c5 0 13 1 13 9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="23" cy="41" r="5" fill="#dff1ff"/>
+  <path d="M28 41h8" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+</svg>
